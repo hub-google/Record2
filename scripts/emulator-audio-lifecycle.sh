@@ -143,11 +143,11 @@ def matching_raw_export():
     return False
 wait_for(matching_raw_export, "system picker did not save exact interrupted bytes")
 tap("刪除未完成錄音", "down")
-wait_for(lambda: find("刪除未完成錄音？"), "missing confirmation for raw fragment deletion")
+wait_for(lambda: find("刪除未完成錄音？") is not None, "missing confirmation for raw fragment deletion")
 tap("取消")
 assert files(".m4a.partial") == partials, "cancel deleted the fragment"
 tap("刪除未完成錄音", "down")
-wait_for(lambda: find("刪除未完成錄音？"), "missing confirmation on second click")
+wait_for(lambda: find("刪除未完成錄音？") is not None, "missing confirmation on second click")
 tap("刪除")
 wait_for(lambda: not files(".m4a.partial"), "confirmed delete did not remove the interrupted fragment")
 assert len(files(".m4a")) == 2, "completed recordings were changed"
