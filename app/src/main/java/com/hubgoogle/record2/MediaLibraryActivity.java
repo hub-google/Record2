@@ -2,6 +2,7 @@ package com.hubgoogle.record2;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -9,6 +10,8 @@ import android.graphics.Color;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -22,11 +25,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
+import java.util.concurrent.Executors;
 
 /** User-visible, on-device library. Export uses Android's document picker; no storage permission. */
 public class MediaLibraryActivity extends Activity {
     private static final int EXPORT_DOCUMENT = 401;
     private static final int MAX_VISIBLE = 40;
+    private static final ExportCopy.Queue EXPORTS = new ExportCopy.Queue(
+            Executors.newSingleThreadExecutor(task -> new Thread(task, "Record2-export")));
     private File pendingExport;
     private LinearLayout list;
     private MediaPlayer player;
@@ -140,6 +146,7 @@ public class MediaLibraryActivity extends Activity {
                 .setMessage(file.getName() + "\n刪除後無法復原，請先匯出需要的資料。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("刪除", (d, which) -> {
+                    if (exportBusy()) return;
                     if (file.delete()) {
                         Store.event(this, "incomplete_video_deleted", file.getName());
                         refresh();
@@ -173,6 +180,7 @@ public class MediaLibraryActivity extends Activity {
                 .setTitle("確定刪除？")
                 .setMessage(file.getName() + "\n此操作無法復原。")
                 .setPositiveButton("刪除", (d, which) -> {
+                    if (exportBusy()) return;
                     if (file.equals(playingFile)) stopPlayback();
                     if (file.delete()) {
                         Store.event(this, "file_deleted", file.getName());
@@ -258,7 +266,14 @@ public class MediaLibraryActivity extends Activity {
         }
     }
 
+    private boolean exportBusy() {
+        if (pendingExport == null && !EXPORTS.isBusy()) return false;
+        toast("正在匯出，請稍候");
+        return true;
+    }
+
     private void exportFile(File file) {
+        if (exportBusy()) return;
         if (!file.isFile()) { toast("檔案不存在"); refresh(); return; }
         pendingExport = file;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -278,16 +293,18 @@ public class MediaLibraryActivity extends Activity {
         pendingExport = null;
         if (resultCode != RESULT_OK || data == null || data.getData() == null || file == null) return;
         Uri uri = data.getData();
-        try {
-            ExportCopy.copy(() -> new FileInputStream(file),
-                    () -> getContentResolver().openOutputStream(uri, "w"));
-        } catch (Exception ex) {
-            toast("匯出失敗：" + ex.getMessage());
-            return;
-        }
-        // A document provider can finalize the write or fail when its stream closes.
-        Store.event(this, "file_exported", file.getName());
-        toast("已匯出：" + file.getName());
+        Context app = getApplicationContext();
+        Handler ui = new Handler(Looper.getMainLooper());
+        String name = file.getName();
+        // Open, stream and close the picked document off the UI thread. Keep no Activity
+        // reference, so rotating or leaving the library does not interrupt a selected export.
+        if (EXPORTS.start(() -> new FileInputStream(file),
+                () -> app.getContentResolver().openOutputStream(uri, "w"), failure -> {
+                    if (failure == null) Store.event(app, "file_exported", name);
+                    String message = failure == null ? "已匯出：" + name : "匯出失敗：" + failure.getMessage();
+                    ui.post(() -> Toast.makeText(app, message, Toast.LENGTH_SHORT).show());
+                })) toast("正在匯出：" + name);
+        else toast("正在匯出，請稍候");
     }
 
     @Override protected void onSaveInstanceState(Bundle outState) {
