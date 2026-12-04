@@ -22,8 +22,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 
 /** User-visible, on-device library. Export uses Android's document picker; no storage permission. */
 public class MediaLibraryActivity extends Activity {
@@ -280,16 +278,16 @@ public class MediaLibraryActivity extends Activity {
         pendingExport = null;
         if (resultCode != RESULT_OK || data == null || data.getData() == null || file == null) return;
         Uri uri = data.getData();
-        try (InputStream input = new FileInputStream(file);
-             OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
-            if (output == null) throw new IllegalStateException("無法建立匯出檔案");
-            byte[] bytes = new byte[16 * 1024];
-            int size;
-            while ((size = input.read(bytes)) != -1) output.write(bytes, 0, size);
-            output.flush();
-            Store.event(this, "file_exported", file.getName());
-            toast("已匯出：" + file.getName());
-        } catch (Exception ex) { toast("匯出失敗：" + ex.getMessage()); }
+        try {
+            ExportCopy.copy(() -> new FileInputStream(file),
+                    () -> getContentResolver().openOutputStream(uri, "w"));
+        } catch (Exception ex) {
+            toast("匯出失敗：" + ex.getMessage());
+            return;
+        }
+        // A document provider can finalize the write or fail when its stream closes.
+        Store.event(this, "file_exported", file.getName());
+        toast("已匯出：" + file.getName());
     }
 
     @Override protected void onSaveInstanceState(Bundle outState) {
