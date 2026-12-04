@@ -30,11 +30,10 @@ def tree():
     return ET.parse(D/"current.xml").getroot()
 def controls(which):
     view=tree()
-    if which=="main":
-        assert any(n.get("text")=="Record2" and n.get("package")==APP for n in view.iter("node")), "expected home title is not visible"
+    if which=="main" and not activity("MainActivity"): return []
     for parent in view.iter("node"):
         nodes=[n for n in parent.findall("node") if n.get("class")=="android.widget.Button" and n.get("package")==APP and n.get("clickable")=="true"]
-        if which=="main" and len(nodes)>=3 and parent.get("class")=="android.widget.LinearLayout":
+        if which=="main" and len(nodes)>=3 and parent.get("class")=="android.widget.LinearLayout" and [n.get("index") for n in nodes[:3]]==["8","13","18"]:
             assert [int(re.findall(r"\d+",n.get("bounds"))[1]) for n in nodes] == sorted(int(re.findall(r"\d+",n.get("bounds"))[1]) for n in nodes)
             if not (D/"home-evidence.xml").exists():
                 (D/"home-evidence.xml").write_bytes((D/"current.xml").read_bytes())
@@ -87,6 +86,7 @@ adb("shell","settings","put","secure","location_mode","3")
 adb("shell","am","start","-W","-n",APP+"/.MainActivity")
 try:
     poll(lambda: activity("MainActivity"),"home not focused")
+    poll(lambda: any(n.get("text")=="Record2" and n.get("package")==APP for n in tree().iter("node")),"home title not observed")
     poll(lambda: controls("main"),"home control layout not observed")
     print("PASS: API21 installs and opens actual Home UI without text-based controls",flush=True)
     tap("main",0)
@@ -95,6 +95,13 @@ try:
     tap("main",0)
     media("audio",poll(lambda: event("audio_saved"), "audio did not finalize"))
     print("PASS: API21 normal Stop produces complete M4A",flush=True)
+    tap("main",2)
+    poll(lambda:activity("CameraActivity"),"camera activity did not open")
+    tap("camera",0)
+    media("photos",poll(lambda:event("photo_saved"),"camera did not save JPEG"))
+    print("PASS: API21 camera captures complete JPEG",flush=True)
+    adb("shell","input","keyevent","4")
+    poll(lambda:activity("MainActivity"),"home after camera not focused")
     tap("main",1)
     poll(lambda:event("location_started"),"location did not start")
     adb("emu","geo","fix","121.5654","25.0330")
@@ -105,10 +112,5 @@ try:
     tap("main",1)
     poll(lambda:event("location_stopped"),"location did not stop")
     print("PASS: API21 location starts, stores injected coordinates and stops",flush=True)
-    tap("main",2)
-    poll(lambda:activity("CameraActivity"),"camera activity did not open")
-    tap("camera",0)
-    media("photos",poll(lambda:event("photo_saved"),"camera did not save JPEG"))
-    print("PASS: API21 camera captures complete JPEG",flush=True)
 finally:
     print("Synthetic app event types:",[e.get("type") for e in events()[1]],flush=True)

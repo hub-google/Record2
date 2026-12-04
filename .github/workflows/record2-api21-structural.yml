@@ -1,4 +1,4 @@
-name: Record2 API21 non-text accessibility
+name: Record2 API21 stable control index verification
 on:
   push:
     branches: [qa/record2-api21-structural-fixture]
