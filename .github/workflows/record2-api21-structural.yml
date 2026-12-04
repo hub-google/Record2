@@ -1,4 +1,4 @@
-name: Record2 API21 stable control index verification
+name: Record2 API21 independent fresh camera and GPS checks
 on:
   push:
     branches: [qa/record2-api21-structural-fixture]

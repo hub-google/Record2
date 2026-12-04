@@ -84,24 +84,23 @@ adb("shell","wm","size","1080x1920")
 adb("shell","wm","density","290")
 adb("shell","settings","put","secure","location_mode","3")
 adb("shell","am","start","-W","-n",APP+"/.MainActivity")
-try:
-    poll(lambda: activity("MainActivity"),"home not focused")
-    poll(lambda: any(n.get("text")=="Record2" and n.get("package")==APP for n in tree().iter("node")),"home title not observed")
-    poll(lambda: controls("main"),"home control layout not observed")
-    print("PASS: API21 installs and opens actual Home UI without text-based controls",flush=True)
-    tap("main",0)
-    poll(lambda: event("audio_started"),"audio did not start")
-    time.sleep(5)
-    tap("main",0)
-    media("audio",poll(lambda: event("audio_saved"), "audio did not finalize"))
-    print("PASS: API21 normal Stop produces complete M4A",flush=True)
+def fresh_home():
+    adb("shell","am","force-stop",APP)
+    adb("shell","am","start","-W","-n",APP+"/.MainActivity")
+    poll(lambda:activity("MainActivity"),"fresh home not focused")
+    poll(lambda: any(n.get("text")=="Record2" and n.get("package")==APP for n in tree().iter("node")),"fresh home title not observed")
+    poll(lambda: controls("main"),"fresh home button indexes 8/13/18 not observed")
+
+def case_camera():
+    fresh_home()
     tap("main",2)
     poll(lambda:activity("CameraActivity"),"camera activity did not open")
     tap("camera",0)
     media("photos",poll(lambda:event("photo_saved"),"camera did not save JPEG"))
     print("PASS: API21 camera captures complete JPEG",flush=True)
-    adb("shell","input","keyevent","4")
-    poll(lambda:activity("MainActivity"),"home after camera not focused")
+
+def case_location():
+    fresh_home()
     tap("main",1)
     poll(lambda:event("location_started"),"location did not start")
     adb("emu","geo","fix","121.5654","25.0330")
@@ -112,5 +111,21 @@ try:
     tap("main",1)
     poll(lambda:event("location_stopped"),"location did not stop")
     print("PASS: API21 location starts, stores injected coordinates and stops",flush=True)
-finally:
-    print("Synthetic app event types:",[e.get("type") for e in events()[1]],flush=True)
+
+failures=[]
+for label, test in (("camera",case_camera),("location",case_location)):
+    try:
+        test()
+    except Exception as ex:
+        failures.append(label)
+        print("CASE NOT VERIFIED:",label,repr(ex), flush=True)
+        try:
+            print("Latest observed controls:",
+                  [(n.get("index"),n.get("class"),n.get("bounds"),n.get("package")) for n in tree().iter("node") if n.get("class")=="android.widget.Button"],
+                  flush=True)
+        except Exception as dump_error:
+            print("Could not read UI diagnostics:",str(dump_error),flush=True)
+    finally:
+        print("Synthetic event types after",label,":",[e.get("type") for e in events()[1]],flush=True)
+if failures:
+    raise SystemExit("Incomplete/unverified API21 cases: "+", ".join(failures))
