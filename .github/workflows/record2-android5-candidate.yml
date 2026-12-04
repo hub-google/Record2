@@ -42,6 +42,29 @@ jobs:
           script = script.replace("/sdcard/compat.xml", "/data/local/tmp/record2-compat.xml")
           script = script.replace("grep -q '開始錄音' \"$DUMP\"", "contains_label \"$DUMP\" '開始錄音'")
           script = script.replace("grep -q '停止定位' \"$DUMP\"", "contains_label \"$DUMP\" '停止定位'")
+          media_probe = r'''
+          list_local_media() {
+            for d in "/sdcard/Android/data/$APP/files/$1" "/storage/emulated/0/Android/data/$APP/files/$1" "/storage/sdcard0/Android/data/$APP/files/$1" "files/$1" "/data/data/$APP/files/$1"; do
+              adb shell "run-as $APP ls '$d'" 2>/dev/null | tr -d '\r' || true
+            done
+          }
+          wait_final_media() {
+            for attempt in $(seq 1 14); do
+              if list_local_media "$1" | grep -Eq "\\.$2([[:space:]]|$)"; then return 0; fi
+              sleep 1
+            done
+            echo "FAIL: no finalized $2 in $1 after Stop" >&2
+            return 1
+          }
+          '''
+          script = script.replace('tap_text() {', media_probe + '\ntap_text() {', 1)
+          lines = script.splitlines()
+          for i, line in enumerate(lines):
+              if 'ls "/sdcard/Android/data/$APP/files/audio"' in line:
+                  lines[i] = 'wait_final_media audio m4a'
+              if 'ls "/sdcard/Android/data/$APP/files/photos"' in line:
+                  lines[i] = 'wait_final_media photos jpg'
+          script = '\n'.join(lines) + '\n'
           Path("/tmp/record2-sdk5-smoke.sh").write_text(script)
           PY
           cat > /tmp/record2-sdk5-diagnostics.sh <<'SH'
@@ -55,6 +78,12 @@ jobs:
             adb shell ps | grep "com.hubgoogle.record2" || true
             echo "ANDROID RUNTIME AND APP EXCEPTIONS"
             adb logcat -d -v brief -s AndroidRuntime:E Record2:E || true
+            echo "APP STORAGE AND SENSOR EVENTS"
+            for d in "/sdcard/Android/data/com.hubgoogle.record2/files" "/storage/emulated/0/Android/data/com.hubgoogle.record2/files" "/storage/sdcard0/Android/data/com.hubgoogle.record2/files" "files" "/data/data/com.hubgoogle.record2/files"; do
+              echo "PROBE $d"
+              adb shell "run-as com.hubgoogle.record2 ls -l '$d/audio'" || true
+              adb shell "run-as com.hubgoogle.record2 cat '$d/events/events.jsonl'" | tail -20 || true
+            done
             echo "ANDROID VIEW HIERARCHY"
             adb shell uiautomator dump /data/local/tmp/record2-sdk5-diagnostic.xml || true
             adb shell ls -l /data/local/tmp/record2-sdk5-diagnostic.xml || true
