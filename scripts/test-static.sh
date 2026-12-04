@@ -13,8 +13,10 @@ expected={'android.permission.CAMERA','android.permission.RECORD_AUDIO',
  'android.permission.FOREGROUND_SERVICE','android.permission.FOREGROUND_SERVICE_MICROPHONE',
  'android.permission.FOREGROUND_SERVICE_LOCATION','android.permission.FOREGROUND_SERVICE_DATA_SYNC',
  'android.permission.FOREGROUND_SERVICE_CAMERA',
- 'android.permission.INTERNET'}
+ 'android.permission.POST_NOTIFICATIONS','android.permission.INTERNET'}
 assert expected<=perms,expected-perms
+assert 'android.permission.ACCESS_BACKGROUND_LOCATION' not in perms
+assert 'android.permission.RECEIVE_BOOT_COMPLETED' not in perms
 app=manifest.find('application')
 assert app.attrib[ns+'allowBackup']=='false'
 assert app.attrib[ns+'usesCleartextTraffic']=='false'
@@ -57,10 +59,20 @@ assert 'approved_to_attempt' in remote and 'Unauthorized' in remote
 assert 'remotePromptShowing' in (java/'MainActivity.java').read_text()
 assert 'SystemClock.elapsedRealtime()' in remote
 assert 'MAX_PENDING_REQUESTS' in remote
-assert 'notificationsAllowed' in remote and 'areNotificationsEnabled()' in remote
+compat=(java/'PlatformCompat.java').read_text()
+assert 'notificationsAllowed' in remote and 'PlatformCompat.notificationsEnabled(context)' in remote
+assert 'areNotificationsEnabled()' in compat
+notifications=(java/'Notifications.java').read_text()
+assert 'POST_NOTIFICATIONS' in notifications and 'IMPORTANCE_NONE' in notifications
+for source in ['AudioRecordService','LocationTrackService']:
+    service=(java/(source+'.java')).read_text()
+    assert 'Notifications.sensorsAllowed(this)' in service,source
+    assert service.index('Notifications.sensorsAllowed(this)') < service.index('startForeground('),source
 assert 'getImportance()' in remote and 'isPending(String id)' in remote
 assert 'visibilityWatchdog' in remote and 'stopTimer.postDelayed(visibilityWatchdog' in remote
 main=(java/'MainActivity.java').read_text()
+assert 'requireSensorNotification(REQUEST_AUDIO_NOTIFICATIONS)' in main
+assert 'requireSensorNotification(REQUEST_LOCATION_NOTIFICATIONS)' in main
 assert 'remoteApprovalDialog' in main and 'setOnDismissListener' in main
 assert 'requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 204)' not in main
 assert not any(x.attrib.get(ns+'exported')=='true' and

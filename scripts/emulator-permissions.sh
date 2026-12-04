@@ -59,3 +59,36 @@ if adb shell dumpsys activity activities | grep -q 'mResumedActivity.*CameraActi
 adb exec-out screencap -p > docs/test-evidence/09-permission-denied.png
 printenv | grep -q 'CI' || true
 echo 'PASS: denied mic/camera requests did not start sensor access'
+
+# Android 13+ may run a foreground service even when POST_NOTIFICATIONS is
+# denied; Record2 intentionally requires an observable Stop action instead.
+SDK="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+if [ "$SDK" -ge 33 ]; then
+  adb shell pm grant "$APP" android.permission.RECORD_AUDIO
+  adb shell pm grant "$APP" android.permission.ACCESS_FINE_LOCATION
+  adb shell pm grant "$APP" android.permission.ACCESS_COARSE_LOCATION
+  NOTIFY=android.permission.POST_NOTIFICATIONS
+  trap 'adb shell pm grant "$APP" "$NOTIFY" >/dev/null 2>&1 || true' EXIT
+  assert_no_sensor_start() {
+    local label="$1" service="$2"
+    adb shell am force-stop "$APP"
+    adb shell pm grant "$APP" "$NOTIFY"
+    adb shell pm revoke "$APP" "$NOTIFY"
+    adb shell pm clear-permission-flags "$APP" "$NOTIFY" user-set user-fixed
+    adb shell am start -n "$APP/.MainActivity" >/dev/null
+    sleep 2
+    click_text "$label"
+    sleep 2
+    click_deny
+    sleep 1
+    adb shell dumpsys activity services "$APP" >/tmp/record2-denial-services.txt
+    if grep -q "$service" /tmp/record2-denial-services.txt; then
+      echo "FAIL: $service remained active without a visible notification" >&2
+      exit 1
+    fi
+  }
+  assert_no_sensor_start '開始錄音' AudioRecordService
+  assert_no_sensor_start '開始定位' LocationTrackService
+  adb exec-out screencap -p > docs/test-evidence/09b-notification-denied.png
+  echo 'PASS: denying notifications prevents audio and location session start'
+fi

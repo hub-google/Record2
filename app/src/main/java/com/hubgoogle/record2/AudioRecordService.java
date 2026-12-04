@@ -25,6 +25,11 @@ public class AudioRecordService extends Service {
             return START_NOT_STICKY;
         }
         if (!START.equals(intent.getAction()) || running) return START_NOT_STICKY;
+        if (!Notifications.sensorsAllowed(this)) {
+            Store.event(this, "audio_denied", "visible stop notification unavailable");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (!PlatformCompat.hasPermission(this, Manifest.permission.RECORD_AUDIO)) {
             Store.event(this, "audio_denied", "microphone permission absent");
             stopSelf();

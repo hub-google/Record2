@@ -11,6 +11,19 @@ import android.os.Build;
 public final class Notifications {
     private static final String CHANNEL = "record2_active";
     private Notifications() {}
+    /** A sensor session must have a visible, user-stoppable notification. */
+    public static boolean sensorsAllowed(Context context) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+                !PlatformCompat.hasPermission(context, android.Manifest.permission.POST_NOTIFICATIONS)) {
+            return false;
+        }
+        if (!PlatformCompat.notificationsEnabled(context)) return false;
+        if (Build.VERSION.SDK_INT < 26) return true;
+        NotificationChannel channel = PlatformCompat.notificationManager(context)
+                .getNotificationChannel(CHANNEL);
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
     public static Notification active(Context c, String title, String message) {
         return builder(c, title, message).build();
     }
