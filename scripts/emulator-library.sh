@@ -68,14 +68,15 @@ mkdir -p /tmp/record2-export-original /tmp/record2-exported
 adb pull "/sdcard/Android/data/$APP/files/photos/$PHOTO" /tmp/record2-export-original/ >/dev/null
 download_photo=false
 for attempt in $(seq 1 15); do
-  if adb pull "/sdcard/Download/$PHOTO" /tmp/record2-exported/ >/dev/null 2>&1; then
+  if adb pull "/sdcard/Download/$PHOTO" /tmp/record2-exported/ >/dev/null 2>&1 && \
+    cmp -s "/tmp/record2-export-original/$PHOTO" "/tmp/record2-exported/$PHOTO"; then
     download_photo=true
     break
   fi
   sleep 2
 done
 if [[ "$download_photo" != true ]]; then
-  echo "FAIL: document picker did not save photo to Downloads"
+  echo "FAIL: document picker did not save complete photo bytes to Downloads"
   adb shell ls -al /sdcard/Download || true
   exit 1
 fi
@@ -126,14 +127,15 @@ assert_text '錄音：1 個'
 adb pull "/sdcard/Android/data/$APP/files/audio/$AUDIO" /tmp/record2-export-original/ >/dev/null
 download_audio=false
 for attempt in $(seq 1 15); do
-  if adb pull "/sdcard/Download/$AUDIO" /tmp/record2-exported/ >/dev/null 2>&1; then
+  if adb pull "/sdcard/Download/$AUDIO" /tmp/record2-exported/ >/dev/null 2>&1 && \
+    cmp -s "/tmp/record2-export-original/$AUDIO" "/tmp/record2-exported/$AUDIO"; then
     download_audio=true
     break
   fi
   sleep 2
 done
 if [[ "$download_audio" != true ]]; then
-  echo 'FAIL: document picker did not save audio to Downloads'
+  echo 'FAIL: document picker did not save complete audio bytes to Downloads'
   exit 1
 fi
 cmp "/tmp/record2-export-original/$AUDIO" "/tmp/record2-exported/$AUDIO"
