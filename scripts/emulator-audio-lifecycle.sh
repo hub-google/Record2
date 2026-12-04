@@ -107,6 +107,50 @@ assert adb("exec-out","cat",f"{DIR}/{original}") == body, "previous recording ch
 tap("管理錄音、照片與影片","down")
 wait_for(lambda: any(n.get("text","").startswith(original + "  (") for n in ui()),
          "previous recording is not listed")
-assert not any(".partial" in n.get("text","") for n in ui()), "interrupted audio appeared playable"
-print("PASS: force-stop preserves incomplete file without claiming recovery; prior audio unchanged")
+interrupted = next(iter(partials))
+interrupted_body = adb("exec-out", "cat", f"{DIR}/{interrupted}")
+assert interrupted_body, "second capture must leave nonempty raw evidence"
+wait_for(lambda: any("未完成錄音：1 個" in n.get("text", "") for n in ui()),
+         "interrupted audio missing from the separate incomplete section")
+assert find("播放") is not None
+assert sum(n.get("text") == "播放" for n in ui()) == 1, "partial file was offered for playback"
+print("PASS: force-stop keeps prior recording intact and lists only the orphan as incomplete")
+
+adb("shell", "input", "keyevent", "4")
+tap("開始錄音", "up")
+new_partial = wait_for(lambda: files(".m4a.partial") - partials, "third capture did not start")
+assert len(new_partial) == 1
+new_partial = next(iter(new_partial))
+tap("管理錄音、照片與影片", "down")
+wait_for(lambda: any("未完成錄音：1 個" in n.get("text", "") for n in ui()),
+         "old fragment should remain manageable during a new recording")
+names = [n.get("text", "") for n in ui()]
+assert any(interrupted in text for text in names), "old fragment row missing"
+assert not any(new_partial in text for text in names), "actively written fragment was exposed"
+adb("shell", "input", "keyevent", "4")
+tap("停止錄音", "up")
+wait_for(lambda: len(files(".m4a")) == 2, "third recording did not finalize")
+assert files(".m4a.partial") == partials
+tap("管理錄音、照片與影片", "down")
+tap("匯出原始檔", "down")
+tap("SAVE")
+def matching_raw_export():
+    names = adb("shell", "ls", "-1", "/sdcard/Download").decode().splitlines()
+    for name in names:
+        if name == interrupted or name.startswith(interrupted + "."):
+            if adb("exec-out", "cat", f"/sdcard/Download/{name}") == interrupted_body:
+                return True
+    return False
+wait_for(matching_raw_export, "system picker did not save exact interrupted bytes")
+tap("刪除未完成錄音", "down")
+wait_for(lambda: find("刪除未完成錄音？") is not None, "missing confirmation for raw fragment deletion")
+tap("取消")
+assert files(".m4a.partial") == partials, "cancel deleted the fragment"
+tap("刪除未完成錄音", "down")
+wait_for(lambda: find("刪除未完成錄音？") is not None, "missing confirmation on second click")
+tap("刪除")
+wait_for(lambda: not files(".m4a.partial"), "confirmed delete did not remove the interrupted fragment")
+assert len(files(".m4a")) == 2, "completed recordings were changed"
+assert adb("exec-out", "cat", f"{DIR}/{original}") == body, "previous recording bytes changed"
+print("PASS: active fragment hidden; orphan raw export matches bytes; cancel preserves and confirm deletes only the orphan")
 PY
