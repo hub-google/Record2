@@ -32,6 +32,11 @@ public class LocationTrackService extends Service implements LocationListener {
             return START_NOT_STICKY;
         }
         if (!START.equals(intent.getAction()) || running) return START_NOT_STICKY;
+        if (!Notifications.sensorsAllowed(this)) {
+            Store.event(this, "location_denied", "visible stop notification unavailable");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         boolean fine = PlatformCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION);
         boolean coarse = PlatformCompat.hasPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION);
         if (!fine && !coarse) {

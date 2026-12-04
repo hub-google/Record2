@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
     private static final int REQUEST_REMOTE_NOTIFICATIONS = 205;
     private static final int REQUEST_VIDEO_CAMERA = 206;
     private static final int REQUEST_VIDEO_NOTIFICATIONS = 207;
+    private static final int REQUEST_AUDIO_NOTIFICATIONS = 208;
+    private static final int REQUEST_LOCATION_NOTIFICATIONS = 209;
     private TextView audioStatus;
     private TextView locationStatus;
     private TextView videoStatus;
@@ -57,7 +59,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(navy);
         getWindow().setNavigationBarColor(navy);
         buildUi();
-        // Permission is requested only if the owner enables remote control.
+        // Notification permission is requested only when starting an operation that needs it.
     }
 
     private void buildUi() {
@@ -343,6 +345,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean requireSensorNotification(int requestCode) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+                !PlatformCompat.hasPermission(this, Manifest.permission.POST_NOTIFICATIONS)) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, requestCode);
+            return false;
+        }
+        if (Notifications.sensorsAllowed(this)) return true;
+        toast("錄音與定位期間需要可見的停止通知。請在 Android 設定開啟 Record2 的感測器通知。");
+        return false;
+    }
+
     private void toggleAudio() {
         if (AudioRecordService.running) {
             stopService(new Intent(this, AudioRecordService.class));
@@ -354,6 +367,7 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_AUDIO);
             return;
         }
+        if (!requireSensorNotification(REQUEST_AUDIO_NOTIFICATIONS)) return;
         Intent start = new Intent(this, AudioRecordService.class).setAction(AudioRecordService.START);
         try { startVisibleForegroundService(start); }
         catch (Exception ex) { toast("無法啟動錄音：" + ex.getMessage()); }
@@ -379,6 +393,7 @@ public class MainActivity extends Activity {
             toast("請先到 Android 設定中開啟手機定位服務");
             return;
         }
+        if (!requireSensorNotification(REQUEST_LOCATION_NOTIFICATIONS)) return;
         Intent start = new Intent(this, LocationTrackService.class).setAction(LocationTrackService.START);
         try { startVisibleForegroundService(start); }
         catch (Exception ex) { toast("無法啟動定位：" + ex.getMessage()); }
@@ -404,6 +419,8 @@ public class MainActivity extends Activity {
         else if (code == REQUEST_LOCATION && (granted ||
                 PlatformCompat.hasPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION))) toggleLocation();
         else if (code == REQUEST_CAMERA && granted) openCamera();
+        else if (code == REQUEST_AUDIO_NOTIFICATIONS && granted) toggleAudio();
+        else if (code == REQUEST_LOCATION_NOTIFICATIONS && granted) toggleLocation();
         else if (code == REQUEST_VIDEO_CAMERA && granted) toggleVideo();
         else if (code == REQUEST_VIDEO_NOTIFICATIONS && granted) toggleVideo();
         else if (code == REQUEST_REMOTE_NOTIFICATIONS && granted) toggleRemote();
