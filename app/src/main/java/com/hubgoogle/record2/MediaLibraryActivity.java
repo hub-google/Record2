@@ -51,8 +51,8 @@ public class MediaLibraryActivity extends Activity {
                 for (File file : Store.mediaFiles(this, category)) {
                     if (file.getName().equals(savedExportName)) { pendingExport = file; break; }
                 }
-                if (pendingExport == null && "videos".equals(category)) {
-                    for (File file : Store.incompleteVideos(this)) {
+                if (pendingExport == null) {
+                    for (File file : incompleteFiles()) {
                         if (file.getName().equals(savedExportName)) { pendingExport = file; break; }
                     }
                 }
@@ -90,7 +90,20 @@ public class MediaLibraryActivity extends Activity {
         Button back = button("返回首頁");
         back.setOnClickListener(v -> finish());
         content.addView(back);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
         refresh();
+    }
+
+    private File[] incompleteFiles() {
+        if ("audio".equals(category)) return Store.incompleteAudio(this);
+        if ("videos".equals(category) && !VideoRecordService.running &&
+                !VideoRecordService.starting && !VideoRecordService.stopping) {
+            return Store.incompleteVideos(this);
+        }
+        return new File[0];
     }
 
     private void refresh() {
@@ -110,19 +123,17 @@ public class MediaLibraryActivity extends Activity {
                 for (int index = 0; index < count; index++) addRow(files[index]);
                 if (files.length > count) list.addView(label("僅顯示最近 " + count + " 個檔案", 13));
             }
-            // Never expose an actively written .partial file: wait until recording stops.
-            if ("videos".equals(category) &&
-                    !VideoRecordService.running && !VideoRecordService.starting &&
-                    !VideoRecordService.stopping) {
-                File[] unfinished = Store.incompleteVideos(this);
-                if (unfinished.length > 0) {
-                    TextView warning = label("未完成影片：" + unfinished.length +
-                            " 個（異常中斷，可能無法播放；可以匯出原始檔或刪除）", 15);
-                    warning.setPadding(0, dp(20), 0, dp(8));
-                    list.addView(warning);
-                    for (int index = 0; index < Math.min(unfinished.length, MAX_VISIBLE); index++) {
-                        addIncompleteRow(unfinished[index]);
-                    }
+            // Active partials are excluded. Interrupted files can be exported raw or deleted,
+            // but they are never listed among completed playable recordings.
+            File[] unfinished = incompleteFiles();
+            if (unfinished.length > 0) {
+                boolean audio = "audio".equals(category);
+                TextView warning = label((audio ? "未完成錄音：" : "未完成影片：") + unfinished.length +
+                        " 個（異常中斷，可能無法播放；可以匯出原始檔或刪除）", 15);
+                warning.setPadding(0, dp(20), 0, dp(8));
+                list.addView(warning);
+                for (int index = 0; index < Math.min(unfinished.length, MAX_VISIBLE); index++) {
+                    addIncompleteRow(unfinished[index], audio);
                 }
             }
         } catch (RuntimeException ex) {
@@ -130,7 +141,7 @@ public class MediaLibraryActivity extends Activity {
         }
     }
 
-    private void addIncompleteRow(File file) {
+    private void addIncompleteRow(File file, boolean audio) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(10), dp(10), dp(10), dp(10));
@@ -140,17 +151,19 @@ public class MediaLibraryActivity extends Activity {
         Button export = button("匯出原始檔");
         export.setOnClickListener(v -> exportFile(file));
         actions.addView(export, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        Button delete = button("刪除");
+        Button delete = button(audio ? "刪除未完成錄音" : "刪除");
         delete.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("刪除未完成片段？")
+                .setTitle(audio ? "刪除未完成錄音？" : "刪除未完成片段？")
                 .setMessage(file.getName() + "\n刪除後無法復原，請先匯出需要的資料。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("刪除", (d, which) -> {
                     if (exportBusy()) return;
+                    if (audio && AudioRecordService.isWriting(file)) { refresh(); return; }
                     if (file.delete()) {
-                        Store.event(this, "incomplete_video_deleted", file.getName());
+                        Store.event(this, audio ? "incomplete_audio_deleted" : "incomplete_video_deleted",
+                                file.getName());
                         refresh();
-                    } else toast("未完成影片刪除失敗");
+                    } else toast(audio ? "未完成錄音刪除失敗" : "未完成影片刪除失敗");
                 }).show());
         actions.addView(delete, new LinearLayout.LayoutParams(0, dp(48), 1f));
         row.addView(actions);
@@ -274,6 +287,7 @@ public class MediaLibraryActivity extends Activity {
 
     private void exportFile(File file) {
         if (exportBusy()) return;
+        if (AudioRecordService.isWriting(file)) { refresh(); return; }
         if (!file.isFile()) { toast("檔案不存在"); refresh(); return; }
         pendingExport = file;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);

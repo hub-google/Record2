@@ -14,6 +14,12 @@ public class AudioRecordService extends Service {
     public static final String START = "com.hubgoogle.record2.audio.START";
     public static final String STOP = "com.hubgoogle.record2.audio.STOP";
     public static volatile boolean running = false;
+    // The recording service and library share this process; after process death this is
+    // null and an abandoned disk fragment becomes manageable, but never playable.
+    private static volatile File activePartial;
+
+    static boolean isWriting(File file) { return file.equals(activePartial); }
+
     private MediaRecorder recorder;
     private File pendingFile;
     private File completedFile;
@@ -47,6 +53,7 @@ public class AudioRecordService extends Service {
             }
             completedFile = Store.newFile(this, "audio", ".m4a");
             pendingFile = new File(completedFile.getPath() + ".partial");
+            activePartial = pendingFile;
             recorder = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
             recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
             recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
@@ -92,6 +99,7 @@ public class AudioRecordService extends Service {
             // validated recordings and are never presented as playable audio.
             Store.event(this, "audio_incomplete", pendingFile.getName());
         }
+        activePartial = null;
         pendingFile = null;
         completedFile = null;
     }

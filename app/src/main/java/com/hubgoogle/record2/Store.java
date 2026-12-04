@@ -46,10 +46,18 @@ public final class Store {
         return files;
     }
 
-    /** Incomplete camera captures are retained for user inspection/export, not playback. */
+    /** Interrupted media is retained for explicit inspection/export, never playback. */
     public static File[] incompleteVideos(Context context) {
-        File[] files = directory(context, "videos").listFiles(file -> file.isFile() &&
-                file.getName().endsWith(".mp4.partial"));
+        return incomplete(context, "videos", ".mp4.partial", file -> true);
+    }
+
+    static File[] incompleteAudio(Context context) {
+        return incomplete(context, "audio", ".m4a.partial", file -> !AudioRecordService.isWriting(file));
+    }
+
+    private static File[] incomplete(Context context, String kind, String suffix, java.io.FileFilter visible) {
+        File[] files = directory(context, kind).listFiles(file -> file.isFile() &&
+                file.getName().endsWith(suffix) && visible.accept(file));
         if (files == null) return new File[0];
         Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
         return files;
