@@ -15,7 +15,8 @@ public class AudioRecordService extends Service {
     public static final String STOP = "com.hubgoogle.record2.audio.STOP";
     public static volatile boolean running = false;
     private MediaRecorder recorder;
-    private File currentFile;
+    private File pendingFile;
+    private File completedFile;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -44,18 +45,19 @@ public class AudioRecordService extends Service {
                 startForeground(101, Notifications.activeWithStop(this, "Record2 正在錄音", "點擊停止可儲存音檔",
                         AudioRecordService.class, STOP, 201));
             }
-            currentFile = Store.newFile(this, "audio", ".m4a");
+            completedFile = Store.newFile(this, "audio", ".m4a");
+            pendingFile = new File(completedFile.getPath() + ".partial");
             recorder = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
             recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
             recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
             recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
             recorder.setAudioEncodingBitRate(128000);
             recorder.setAudioSamplingRate(44100);
-            recorder.setOutputFile(currentFile.getAbsolutePath());
+            recorder.setOutputFile(pendingFile.getAbsolutePath());
             recorder.prepare();
             recorder.start();
             running = true;
-            Store.event(this, "audio_started", currentFile.getName());
+            Store.event(this, "audio_started", completedFile.getName());
         } catch (Exception ex) {
             Store.event(this, "audio_error", ex.getClass().getSimpleName() + ": " + ex.getMessage());
             releaseRecorder(false);
@@ -82,12 +84,16 @@ public class AudioRecordService extends Service {
             }
         }
         running = false;
-        if (finished && currentFile != null && currentFile.length() > 0) {
-            Store.event(this, "audio_saved", currentFile.getName());
-        } else if (currentFile != null && currentFile.exists()) {
-            if (!currentFile.delete()) android.util.Log.w("Record2", "Cannot remove failed recording");
+        if (finished && pendingFile != null && completedFile != null && pendingFile.length() > 0 &&
+                !completedFile.exists() && pendingFile.renameTo(completedFile)) {
+            Store.event(this, "audio_saved", completedFile.getName());
+        } else if (pendingFile != null && pendingFile.isFile()) {
+            // Preserve written bytes after interruption or a failed rename; these are not
+            // validated recordings and are never presented as playable audio.
+            Store.event(this, "audio_incomplete", pendingFile.getName());
         }
-        currentFile = null;
+        pendingFile = null;
+        completedFile = null;
     }
 
     @Override public void onDestroy() {
