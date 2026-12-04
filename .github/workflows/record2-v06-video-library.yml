@@ -20,11 +20,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Compile exact main candidate
+      - name: Compile exact Android candidate
+        timeout-minutes: 5
         run: |
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
           bash -n scripts/qa-v06-video-library.sh
           gradle --no-daemon :app:assembleDebug
+      - name: Find preinstalled decoder first; use pinned wheel only if absent
+        timeout-minutes: 2
+        run: |
+          existing=$(command -v ffmpeg || true)
+          if [ -z "$existing" ]; then
+            existing=$(find /usr/bin /usr/local/bin /opt /usr/share -type f -executable -name ffmpeg -print -quit 2>/dev/null || true)
+          fi
+          if [ -z "$existing" ]; then
+            mkdir -p /tmp/record2-ffmpeg-bin
+            echo 'imageio-ffmpeg==0.6.0 --hash=sha256:c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282' > /tmp/record2-ffmpeg-wheel.txt
+            python3 -m pip install --timeout 12 --retries 1 --require-hashes --only-binary=:all: --no-deps --target /tmp/record2-ffmpeg-py -r /tmp/record2-ffmpeg-wheel.txt
+            wheel_ffmpeg=$(PYTHONPATH=/tmp/record2-ffmpeg-py python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
+            ln -s "$wheel_ffmpeg" /tmp/record2-ffmpeg-bin/ffmpeg
+            existing=/tmp/record2-ffmpeg-bin/ffmpeg
+          fi
+          "$existing" -version | head -1
+          dirname "$existing" >> "$GITHUB_PATH"
       - name: Enable KVM acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
