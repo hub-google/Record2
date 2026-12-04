@@ -43,6 +43,23 @@ jobs:
           script = script.replace("grep -q '停止定位' \"$DUMP\"", "contains_label \"$DUMP\" '停止定位'")
           Path("/tmp/record2-sdk5-smoke.sh").write_text(script)
           PY
+          cat > /tmp/record2-sdk5-diagnostics.sh <<'SH'
+          code=0
+          bash /tmp/record2-sdk5-smoke.sh || code=$?
+          if [ "$code" -ne 0 ]; then
+            echo "CURRENT WINDOW"
+            adb shell dumpsys window windows | grep -E "mCurrentFocus|mFocusedApp" || true
+            echo "RECORD2 ACTIVITY AND PROCESS"
+            adb shell dumpsys activity activities | grep -E "Record2|com.hubgoogle.record2|Resumed" | tail -14 || true
+            adb shell ps | grep "com.hubgoogle.record2" || true
+            echo "ANDROID RUNTIME AND APP EXCEPTIONS"
+            adb logcat -d -v brief -s AndroidRuntime:E Record2:E || true
+            echo "ANDROID VIEW HIERARCHY"
+            adb shell uiautomator dump /sdcard/record2-sdk5-diagnostic.xml || true
+            adb exec-out cat /sdcard/record2-sdk5-diagnostic.xml | python3 -c 'import sys,xml.etree.ElementTree as E; r=E.parse(sys.stdin); print([(n.get("package"),n.get("class"),n.get("text")) for n in r.iter("node") if n.get("text")][:35])' || true
+          fi
+          exit "$code"
+          SH
       - name: Enable KVM acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -57,19 +74,4 @@ jobs:
           arch: x86_64
           profile: Nexus 5
           emulator-options: -no-window -no-audio -no-snapshot -camera-back emulated -camera-front emulated -gpu swiftshader_indirect
-          script: |
-            code=0
-            bash /tmp/record2-sdk5-smoke.sh || code=$?
-            if [[ "$code" != 0 ]]; then
-              echo "CURRENT WINDOW"
-              adb shell dumpsys window windows | grep -E "mCurrentFocus|mFocusedApp" || true
-              echo "RECORD2 ACTIVITY AND PROCESS"
-              adb shell dumpsys activity activities | grep -E "Record2|com.hubgoogle.record2|Resumed" | tail -14 || true
-              adb shell ps | grep "com.hubgoogle.record2" || true
-              echo "ANDROID RUNTIME AND APP EXCEPTIONS"
-              adb logcat -d -v brief -s AndroidRuntime:E Record2:E || true
-              echo "ANDROID VIEW HIERARCHY"
-              adb shell uiautomator dump /sdcard/record2-sdk5-diagnostic.xml || true
-              adb exec-out cat /sdcard/record2-sdk5-diagnostic.xml | python3 -c 'import sys,xml.etree.ElementTree as E; r=E.parse(sys.stdin); print([(n.get("package"),n.get("class"),n.get("text")) for n in r.iter("node") if n.get("text")][:35])' || true
-            fi
-            exit "$code"
+          script: bash /tmp/record2-sdk5-diagnostics.sh
