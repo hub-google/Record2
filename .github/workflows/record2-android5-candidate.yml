@@ -39,6 +39,7 @@ jobs:
           }\n'''
           marker = 'tap_text() {'
           script = script.replace(marker, probe + marker, 1)
+          script = script.replace("/sdcard/compat.xml", "/data/local/tmp/record2-compat.xml")
           script = script.replace("grep -q '開始錄音' \"$DUMP\"", "contains_label \"$DUMP\" '開始錄音'")
           script = script.replace("grep -q '停止定位' \"$DUMP\"", "contains_label \"$DUMP\" '停止定位'")
           Path("/tmp/record2-sdk5-smoke.sh").write_text(script)
@@ -55,8 +56,16 @@ jobs:
             echo "ANDROID RUNTIME AND APP EXCEPTIONS"
             adb logcat -d -v brief -s AndroidRuntime:E Record2:E || true
             echo "ANDROID VIEW HIERARCHY"
-            adb shell uiautomator dump /sdcard/record2-sdk5-diagnostic.xml || true
-            adb exec-out cat /sdcard/record2-sdk5-diagnostic.xml | python3 -c 'import sys,xml.etree.ElementTree as E; r=E.parse(sys.stdin); print([(n.get("package"),n.get("class"),n.get("text")) for n in r.iter("node") if n.get("text")][:35])' || true
+            adb shell uiautomator dump /data/local/tmp/record2-sdk5-diagnostic.xml || true
+            adb shell ls -l /data/local/tmp/record2-sdk5-diagnostic.xml || true
+            adb pull /data/local/tmp/record2-sdk5-diagnostic.xml /tmp/record2-sdk5-pulled.xml || true
+            adb shell cat /data/local/tmp/record2-sdk5-diagnostic.xml > /tmp/record2-sdk5-shell.xml || true
+            for f in /tmp/record2-sdk5-pulled.xml /tmp/record2-sdk5-shell.xml /tmp/record2-compat.xml; do
+              [ -f "$f" ] || continue
+              echo "XML file $f initial bytes"
+              od -An -tx1 -N80 "$f" || true
+              python3 -c 'import sys,xml.etree.ElementTree as E; r=E.parse(sys.argv[1]); print([(n.get("package"),n.get("class"),n.get("text")) for n in r.iter("node") if n.get("text")][:35])' "$f" || true
+            done
           fi
           exit "$code"
           SH
