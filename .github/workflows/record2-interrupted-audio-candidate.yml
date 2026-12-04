@@ -1,4 +1,4 @@
-name: Record2 interrupted audio candidate
+name: Record2 interrupted audio candidate (explicit dialog assertion)
 on:
   push:
     branches: [qa/record2-interrupted-audio]
